@@ -1,0 +1,142 @@
+#!/usr/bin/env python3
+"""Kintsugi Protocol CLI: demo | bench | audit.
+
+Exit codes: 0 success, 2 core package absent (refusing to fabricate),
+1 usage or runtime error. Help works without the core.
+"""
+import json
+import pathlib
+import sys
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+USAGE = "usage: kintsugi <demo|bench|audit> [--json]"
+
+
+def load_core():
+    """Return (core, sim) or None after printing a refusal."""
+    try:
+        from kintsugi import core, sim
+    except ImportError as exc:
+        print(
+            "error: kintsugi core package is not available "
+            f"({exc}); refusing to fabricate output. "
+            "Merge Slice A (kintsugi/core.py, kintsugi/sim.py) first.",
+            file=sys.stderr,
+        )
+        return None
+    return core, sim
+
+
+def cmd_demo(core, sim, as_json):
+    record = core.Record.create(
+        "bowl-001",
+        {"name": "tea bowl", "glaze": "celadon", "price": 120, "owner": "ana"},
+        tick=0,
+    )
+    replica = dict(record.fields)
+    story = [f"created {record.record_id}: clean={record.is_clean()} "
+             f"trust={record.trust():.3f} scars={record.scar_count()}"]
+    record.corrupt("price", 12)
+    record.corrupt("glaze", "cracked-grey")
+    story.append(f"cracked: fields={sorted(record.cracks())} "
+                 f"clean={record.is_clean()} trust={record.trust():.3f}")
+    seams = core.repair_kintsugi(
+        record, replica, tick=7, cause="bitrot", repairer="mender"
+    )
+    story.append(f"mended: {len(seams)} gold seam(s) laid")
+    for seam in seams:
+        story.append(
+            f"  seam field={seam.field} source={seam.source} "
+            f"cause={seam.cause} tick={seam.tick} "
+            f"confidence={seam.confidence} "
+            f"restored={seam.restored_value!r} "
+            f"hash={seam.seam_hash[:12]}... prev={seam.prev_hash[:12]}..."
+        )
+    story.append(
+        f"after: clean={record.is_clean()} trust={record.trust():.3f} "
+        f"scars={record.scar_count()} seams_valid={record.verify_seams()} "
+        f"overhead_bytes={record.overhead_bytes()}"
+    )
+    story.append(
+        "the bowl holds tea again, and its scars say exactly where it broke; "
+        "silent repair would have hidden both cracks."
+    )
+    if as_json:
+        print(json.dumps({
+            "record": record.to_dict(),
+            "cracks_after": record.cracks(),
+            "trust": record.trust(),
+            "seams_valid": record.verify_seams(),
+        }, indent=2, sort_keys=True, default=str))
+    else:
+        print("\n".join(story))
+    return 0
+
+
+def cmd_bench(core, sim, as_json):
+    results = sim.run_benchmark()
+    if as_json:
+        print(json.dumps(results, indent=2, sort_keys=True))
+        return 0
+    for scenario in sorted(results):
+        for policy in sorted(results[scenario]):
+            m = results[scenario][policy]
+            print(
+                f"{scenario:18s} {policy:9s} "
+                f"provenance={m.get('provenance_coverage')} "
+                f"false_clean={m.get('false_clean')} "
+                f"mean_trust={m.get('mean_trust')} "
+                f"overhead={m.get('overhead_bytes_per_record')}"
+            )
+    return 0
+
+
+def cmd_audit(core, sim, as_json):
+    summary = {}
+    for policy in ("silent", "kintsugi", "none"):
+        summary[policy] = sim.run_simulation(policy)
+    if as_json:
+        print(json.dumps(summary, indent=2, sort_keys=True, default=str))
+        return 0
+    print("simulation audit summary (seed=42, ground truth known to the sim;")
+    print("a records-only audit cannot know provenance coverage — see SPEC.md)")
+    for policy in ("silent", "kintsugi", "none"):
+        m = summary[policy]
+        print(
+            f"{policy:9s} corruptions={m.get('corruptions')} "
+            f"detected={m.get('detected')} repaired={m.get('repaired')} "
+            f"unrecoverable={m.get('unrecoverable')} "
+            f"false_clean={m.get('false_clean')} "
+            f"provenance={m.get('provenance_coverage')} "
+            f"final_cracked={m.get('final_cracked')} "
+            f"mean_trust={m.get('mean_trust')}"
+        )
+    return 0
+
+
+def main(argv):
+    args = [a for a in argv[1:] if a != "--json"]
+    as_json = "--json" in argv[1:]
+    if len(args) != 1 or args[0] in ("-h", "--help", "help"):
+        print(USAGE, file=sys.stderr if len(args) != 1 else sys.stdout)
+        return 0 if len(args) == 1 else 1
+    command = args[0]
+    if command not in ("demo", "bench", "audit"):
+        print(f"error: unknown command {command!r}\n{USAGE}", file=sys.stderr)
+        return 1
+    loaded = load_core()
+    if loaded is None:
+        return 2
+    core, sim = loaded
+    try:
+        return {"demo": cmd_demo, "bench": cmd_bench,
+                "audit": cmd_audit}[command](core, sim, as_json)
+    except Exception as exc:
+        print(f"error: {command} failed: {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
