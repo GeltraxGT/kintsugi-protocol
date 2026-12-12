@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kintsugi Protocol — visible mending for broken data</title>
+<link rel="icon" href="data:,">
+<meta name="description" content="In-browser simulation: corruption cracks records; silent repair hides history, kintsugi repair lays gold seams that record provenance.">
+<style>
+:root{--bg:#f4efe6;--surface:#fffdf8;--ink:#211c14;--muted:#6b6252;--line:#ddd2bd;--gold:#b8860b;--gold2:#d4a017;--crack:#8c2f1b;--ok:#2e6b3e;--focus:#7a4d00}
+@media(prefers-color-scheme:dark){:root{--bg:#171410;--surface:#221e17;--ink:#f0e8d8;--muted:#b3a88f;--line:#3d362a;--gold:#e0aa2e;--gold2:#f0c040;--crack:#e07a5f;--ok:#7fc98f;--focus:#f0c040}}
+*{box-sizing:border-box}
+body{margin:0;font-family:Georgia,'Times New Roman',serif;background:var(--bg);color:var(--ink);line-height:1.55}
+main{max-width:1080px;margin:0 auto;padding:2rem 1.25rem 4rem}
+h1{font-size:clamp(2rem,5vw,3.4rem);line-height:1.05;margin:.2rem 0 .5rem;font-weight:600}
+.eyebrow{letter-spacing:.18em;text-transform:uppercase;font-family:system-ui,sans-serif;font-size:.75rem;color:var(--gold);font-weight:700}
+.lede{font-size:1.15rem;max-width:44rem;color:var(--muted)}
+.note{border:1px solid var(--line);border-left:4px solid var(--gold);background:var(--surface);padding:.85rem 1rem;border-radius:6px;font-size:.95rem}
+#loading{position:fixed;inset:0;background:var(--bg);display:flex;align-items:center;justify-content:center;font-family:system-ui,sans-serif;z-index:10}
+#loading[hidden]{display:none}
+.layout{display:grid;grid-template-columns:1fr 1fr;gap:1.5rem;margin-top:1.5rem}
+@media(max-width:820px){.layout{grid-template-columns:1fr}}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:1.25rem}
+.panel h2{margin-top:0;font-size:1.25rem}
+#bowlWrap{text-align:center}
+#bowlStatus{font-family:system-ui,sans-serif;font-weight:600}
+.crackPath{stroke:var(--crack);stroke-width:2.5;fill:none;stroke-linecap:round;opacity:0;transition:opacity .5s}
+.seamPath{stroke:var(--gold2);stroke-width:3.5;fill:none;stroke-linecap:round;opacity:0;transition:opacity .5s}
+.crackPath.on,.seamPath.on{opacity:1}
+fieldset{border:1px solid var(--line);border-radius:8px;margin:0 0 1rem}
+legend{font-family:system-ui,sans-serif;font-weight:700;padding:0 .4rem}
+label{display:block;padding:.45rem .6rem;border-radius:6px;cursor:pointer}
+label:has(input:checked){outline:2px solid var(--gold)}
+label small{display:block;color:var(--muted);margin-left:1.6rem}
+.controls{display:flex;flex-wrap:wrap;gap:.6rem;margin:1rem 0}
+button{font-family:system-ui,sans-serif;font-size:.95rem;padding:.6rem 1rem;border-radius:999px;border:1px solid var(--ink);background:var(--ink);color:var(--bg);cursor:pointer}
+button.secondary{background:transparent;color:var(--ink)}
+button:disabled{opacity:.45;cursor:not-allowed}
+button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.counters{display:grid;grid-template-columns:repeat(2,1fr);gap:.75rem;font-family:system-ui,sans-serif}
+.counter{border:1px solid var(--line);border-radius:8px;padding:.7rem .9rem}
+.counter b{display:block;font-size:1.6rem;font-variant-numeric:tabular-nums}
+.counter span{color:var(--muted);font-size:.85rem}
+#records{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:.75rem;margin-top:1rem}
+.record{border:1px solid var(--line);border-radius:8px;padding:.8rem;background:var(--surface);font-family:system-ui,sans-serif;font-size:.9rem}
+.record h3{margin:0 0 .3rem;font-size:1rem}
+.status{font-weight:700}
+.status.clean{color:var(--ok)}.status.cracked{color:var(--crack)}.status.scarred{color:var(--gold)}
+.record ul{margin:.4rem 0 0;padding-left:1.1rem;color:var(--muted);font-size:.82rem}
+#log{font-family:ui-monospace,monospace;font-size:.85rem;max-height:220px;overflow:auto;padding-left:1.4rem}
+#verdict{font-size:1.05rem}
+footer{color:var(--muted);font-size:.9rem;margin-top:2rem}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<div id="loading" role="status">Loading the Kintsugi Protocol simulation…</div>
+<main>
+<p class="eyebrow">Crazy slate 6 · visible mending</p>
+<h1>Kintsugi Protocol</h1>
+<p class="lede">Corruption cracks a record. Silent repair pretends nothing happened.
+Kintsugi repair lays a gold seam that records provenance — so trust can rest on
+visible scars instead of a false-clean surface.</p>
+<p class="note"><strong>Honest label:</strong> this is an in-browser simulation mirroring
+the core rules of the Python implementation (crack detection by checksum, silent
+vs. seamed repair, provenance coverage, false-clean accounting). It is
+<strong>not byte-identical</strong> to the core: hashes shown here are shortened
+illustrations, and no data leaves your browser.</p>
+
+<div class="layout">
+<section class="panel" id="bowlWrap" aria-labelledby="bowlH">
+<h2 id="bowlH">The bowl</h2>
+<svg id="bowl" viewBox="0 0 320 220" width="100%" role="img"
+ aria-label="A bowl. Dark red jagged lines are open cracks; gold lines are mended seams.">
+ <path d="M30 60 Q160 230 290 60 L272 52 Q160 195 48 52 Z" fill="none" stroke="currentColor" stroke-width="3"/>
+ <ellipse cx="160" cy="56" rx="130" ry="16" fill="none" stroke="currentColor" stroke-width="3"/>
+ <path d="M120 196 h80 l10 14 h-100 Z" fill="none" stroke="currentColor" stroke-width="3"/>
+ <!-- gold seams (drawn under cracks) -->
+ <path class="seamPath" d="M90 62 l14 26 -10 22 18 26"/>
+ <path class="seamPath" d="M160 66 l-8 30 16 24 -6 34"/>
+ <path class="seamPath" d="M228 62 l-16 28 12 20 -16 28"/>
+ <path class="seamPath" d="M62 78 l22 18 -8 26 20 18"/>
+ <path class="seamPath" d="M258 80 l-24 16 10 24 -18 20"/>
+ <path class="seamPath" d="M128 70 l10 34 -18 20 12 30"/>
+ <!-- open cracks -->
+ <path class="crackPath" d="M90 62 l14 26 -10 22 18 26"/>
+ <path class="crackPath" d="M160 66 l-8 30 16 24 -6 34"/>
+ <path class="crackPath" d="M228 62 l-16 28 12 20 -16 28"/>
+ <path class="crackPath" d="M62 78 l22 18 -8 26 20 18"/>
+ <path class="crackPath" d="M258 80 l-24 16 10 24 -18 20"/>
+ <path class="crackPath" d="M128 70 l10 34 -18 20 12 30"/>
+</svg>
+<p id="bowlStatus" aria-live="polite">Status: whole — no cracks, no seams.</p>
+<p>Dark red jagged line = open crack. Gold line = mended seam with provenance.
+Status is always stated in words, never by colour alone.</p>
+</section>
+
+<section class="panel" aria-labelledby="ctlH">
+<h2 id="ctlH">Repair policy</h2>
+<fieldset>
+<legend>Choose how cracked records are repaired</legend>
+<label><input type="radio" name="policy" value="kintsugi" checked>
+<strong>Kintsugi repair</strong>
+<small>Restore from replica and lay a gold seam: field, cause, source, tick and confidence stay visible forever.</small></label>
+<label><input type="radio" name="policy" value="silent">
+<strong>Silent repair</strong>
+<small>Restore from replica and record nothing. The record looks never-broken — history is hidden, provenance is lost.</small></label>
+</fieldset>
+<div class="controls">
+<button id="corruptBtn" type="button">Corrupt a record</button>
+<button id="corruptManyBtn" type="button" class="secondary">Corrupt five</button>
+<button id="repairBtn" type="button">Repair all cracks</button>
+<button id="resetBtn" type="button" class="secondary">Reset</button>
+</div>
+<div class="counters" aria-live="polite">
+<div class="counter"><b id="cCorruptions">0</b><span>corruptions (ground truth)</span></div>
+<div class="counter"><b id="cSeams">0</b><span>gold seams laid</span></div>
+<div class="counter"><b id="cCoverage">—</b><span>provenance coverage (seams ÷ corruptions)</span></div>
+<div class="counter"><b id="cFalseClean">0</b><span>false-clean repairs (history hidden)</span></div>
+</div>
+<p id="verdict" aria-live="polite"></p>
+</section>
+</div>
+
+<section aria-labelledby="recH">
+<h2 id="recH">Records</h2>
+<p>Each record has fields with checksums. Corruption changes a value but not its
+checksum, so the crack is detectable. Repair restores the value from a replica —
+the difference is only whether a seam remembers it happened.</p>
+<div id="records"></div>
+</section>
+
+<section class="panel" style="margin-top:1.5rem" aria-labelledby="logH">
+<h2 id="logH">Event log</h2>
+<ol id="log" aria-live="polite"></ol>
+</section>
+
+<footer>
+<p>Gold seams buy auditability, not correctness: both policies restore the same
+data from the same replica. The costs are overhead (every seam is stored forever)
+and privacy (a scar reveals that, and roughly when, a field broke). A seam
+without signing can be forged; see SPEC.md in the repository for the honest limits.</p>
+</footer>
+</main>
+<script>
+(function(){
+"use strict";
+var FIELDS=["name","balance","email","status"];
+var NAMES=["ledger-01","ledger-02","ledger-03","ledger-04","ledger-05","ledger-06","ledger-07","ledger-08"];
+var records=[], tick=0, corruptions=0, seamsLaid=0, falseClean=0, repairedTotal=0;
+var rngState=42;
+function rand(){rngState=(rngState*1103515245+12345)%2147483648;return rngState/2147483648;}
+function shortHash(s){var h=0;for(var i=0;i<s.length;i++){h=(h*31+s.charCodeAt(i))>>>0;}return ("0000000"+h.toString(16)).slice(-8);}
+function policy(){return document.querySelector('input[name="policy"]:checked').value;}
+function makeRecords(){
+  records=NAMES.map(function(id,i){
+    var fields={name:"Account "+(i+1),balance:100*(i+1),email:"user"+(i+1)+"@example.invalid",status:"active"};
+    return {id:id,fields:fields,replica:Object.assign({},fields),cracked:{},seams:[]};
+  });
+}
+function log(msg){var li=document.createElement("li");li.textContent="tick "+tick+": "+msg;document.getElementById("log").prepend(li);}
+function crackedCount(){return records.reduce(function(n,r){return n+Object.keys(r.cracked).length;},0);}
+function render(){
+  var wrap=document.getElementById("records");wrap.innerHTML="";
+  records.forEach(function(r){
+    var cracks=Object.keys(r.cracked);
+    var state=cracks.length?"cracked":(r.seams.length?"scarred":"clean");
+    var label=cracks.length?("Cracked — "+cracks.join(", ")+" no longer matches its checksum")
+      :(r.seams.length?("Mended — clean, with "+r.seams.length+" visible scar"+(r.seams.length>1?"s":""))
+      :"Clean — no cracks, no scars");
+    var card=document.createElement("article");card.className="record";
+    var h=document.createElement("h3");h.textContent=r.id;card.appendChild(h);
+    var st=document.createElement("p");st.className="status "+state;st.textContent="Status: "+label;card.appendChild(st);
+    var bal=document.createElement("p");bal.textContent="balance: "+r.fields.balance+" · status: "+r.fields.status;card.appendChild(bal);
+    if(r.seams.length){
+      var ul=document.createElement("ul");
+      r.seams.forEach(function(s){
+        var li=document.createElement("li");
+        li.textContent="seam: "+s.field+" · cause "+s.cause+" · source "+s.source+" · tick "+s.tick+" · confidence "+s.confidence.toFixed(1)+" · hash "+s.hash;
+        ul.appendChild(li);
+      });
+      card.appendChild(ul);
+    }
+    wrap.appendChild(card);
+  });
+  document.getElementById("cCorruptions").textContent=corruptions;
+  document.getElementById("cSeams").textContent=seamsLaid;
+  document.getElementById("cCoverage").textContent=corruptions?Math.round(100*seamsLaid/corruptions)+"%":"—";
+  document.getElementById("cFalseClean").textContent=falseClean;
+  var cracksNow=crackedCount();
+  var crackPaths=document.querySelectorAll(".crackPath");
+  var seamPaths=document.querySelectorAll(".seamPath");
+  crackPaths.forEach(function(p,i){p.classList.toggle("on",i<Math.min(cracksNow,crackPaths.length));});
+  seamPaths.forEach(function(p,i){p.classList.toggle("on",i<Math.min(seamsLaid,seamPaths.length));});
+  document.getElementById("bowlStatus").textContent="Status: "+
+    (cracksNow?cracksNow+" open crack"+(cracksNow>1?"s":""):"no open cracks")+", "+
+    seamsLaid+" gold seam"+(seamsLaid===1?"":"s")+" laid, "+
+    falseClean+" false-clean repair"+(falseClean===1?"":"s")+".";
+  document.getElementById("repairBtn").disabled=cracksNow===0;
+  var v=document.getElementById("verdict");
+  if(corruptions&&cracksNow===0&&repairedTotal===corruptions){
+    v.textContent=falseClean===corruptions&&corruptions>0
+      ?"Verdict: every record looks pristine — and that is the lie. "+falseClean+" corruption(s) happened and none is accounted for. Provenance coverage 0%."
+      :(seamsLaid?"Verdict: the bowl is whole again, and its scars say exactly what broke, when, and how it was mended. Provenance coverage "+Math.round(100*seamsLaid/corruptions)+"%.":"");
+  } else v.textContent="";
+}
+function corruptOne(){
+  tick++;
+  var open=[];
+  records.forEach(function(rec){FIELDS.forEach(function(f){if(!rec.cracked[f])open.push([rec,f]);});});
+  if(!open.length){log("every field is already cracked; nothing left to corrupt.");render();return;}
+  var pick=open[Math.floor(rand()*open.length)];var r=pick[0];var field=pick[1];
+  r.cracked[field]=true;corruptions++;
+  if(field==="balance")r.fields.balance=Math.floor(rand()*9999);
+  else if(field==="status")r.fields.status="corrupted";
+  else if(field==="email")r.fields.email="garbled-"+Math.floor(rand()*999)+"@example.invalid";
+  else r.fields.name="Garbled "+Math.floor(rand()*999);
+  log("corruption cracked "+r.id+"."+field+" (checksum mismatch detected).");
+  render();
+}
+function repairAll(){
+  var p=policy();tick++;var n=0;
+  records.forEach(function(r){
+    Object.keys(r.cracked).forEach(function(field){
+      r.fields[field]=r.replica[field];delete r.cracked[field];n++;repairedTotal++;
+      if(p==="kintsugi"){
+        var seam={field:field,cause:"bitrot",source:"replica",tick:tick,confidence:1.0,
+          hash:shortHash(r.id+field+tick+seamsLaid)};
+        r.seams.push(seam);seamsLaid++;
+        log("gold seam laid on "+r.id+"."+field+" (cause bitrot, source replica, hash "+seam.hash+").");
+      }else{
+        falseClean++;
+        log("silently repaired "+r.id+"."+field+" — nothing recorded; history hidden.");
+      }
+    });
+  });
+  if(!n)log("repair requested but there were no cracks.");
+  render();
+}
+function reset(){
+  tick=0;corruptions=0;seamsLaid=0;falseClean=0;repairedTotal=0;rngState=42;
+  makeRecords();document.getElementById("log").innerHTML="";
+  log("reset: eight clean, unscarred records.");render();
+}
+document.getElementById("corruptBtn").addEventListener("click",corruptOne);
+document.getElementById("corruptManyBtn").addEventListener("click",function(){for(var i=0;i<5;i++)corruptOne();});
+document.getElementById("repairBtn").addEventListener("click",repairAll);
+document.getElementById("resetBtn").addEventListener("click",reset);
+document.querySelectorAll('input[name="policy"]').forEach(function(el){
+  el.addEventListener("change",function(){
+    log("repair policy switched to "+policy()+". Existing scars and false-clean history are unchanged.");
+    render();
+  });
+});
+reset();
+document.getElementById("loading").hidden=true;
+})();
+</script>
+</body>
+</html>
